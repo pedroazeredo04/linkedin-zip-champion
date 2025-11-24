@@ -1,0 +1,18 @@
+
+{
+  "manifest_version": 3,
+  "name": "LinkedIn Zip Champion",
+  "version": "0.1",
+  "description": "Tests injecting a content script into LinkedIn.",
+  "permissions": ["scripting", "activeTab"],
+  "host_permissions": [
+    "https://www.linkedin.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Solve LinkedIn game"
+  }
+}
+
