@@ -8,43 +8,56 @@ function parseZipBoardFromPage() {
     grid.querySelectorAll('[data-testid^="cell-"]')
   );
 
-  // Find max index actually used in data-cell-idx
+  // Find max index actually used
   let maxIdx = -1;
   for (const cell of cellNodes) {
     const idx = parseInt(cell.getAttribute('data-cell-idx'), 10);
-    if (!Number.isNaN(idx) && idx > maxIdx) {
-      maxIdx = idx;
-    }
+    if (!Number.isNaN(idx) && idx > maxIdx) maxIdx = idx;
   }
   if (maxIdx < 0) {
     throw new Error("No cells with data-cell-idx found.");
   }
 
-  // Grid size N: from CSS var or from maxIdx+1
+  // Grid size N from CSS var or fallback
   let N = parseInt(grid.style.getPropertyValue('--d01a2c72'), 10);
   if (!N || Number.isNaN(N)) {
     N = Math.round(Math.sqrt(maxIdx + 1));
   }
 
-  // Now allocate boardState large enough for all indices 0..maxIdx
-  const boardState = Array.from({ length: maxIdx + 1 }, () => []);
+  // One wall record per cell
+  const walls = Array.from({ length: maxIdx + 1 }, () => ({
+    left: false,
+    right: false,
+    down: false,  // "up" will be inferred from cell above's down
+  }));
+
   const numToCell = {};
 
+  // First pass: read walls + numbers
   for (const cell of cellNodes) {
     const idx = parseInt(cell.getAttribute('data-cell-idx'), 10);
     if (Number.isNaN(idx)) continue;
 
-    const row = Math.floor(idx / N);
-    const col = idx % N;
-    const neighbors = [];
+    // All wall divs have that base class cluster
+    const wallDivs = cell.querySelectorAll(
+      '.eaf0c905.d96d66b1.d6ea0753.bf950316.c120581d'
+    );
 
-    if (row > 0)       neighbors.push(idx - N);
-    if (row < N - 1)   neighbors.push(idx + N);
-    if (col > 0)       neighbors.push(idx - 1);
-    if (col < N - 1)   neighbors.push(idx + 1);
+    wallDivs.forEach((w) => {
+      const cl = w.classList;
+      if (cl.contains('dd185cab')) {
+        walls[idx].right = true;
+      }
+      if (cl.contains('_30c7ac6a')) {
+        walls[idx].left = true;
+      }
+      if (cl.contains('_2f62539a')) {
+        // (the extra _6d9f..., _74f..., _4fcf... are just variants)
+        walls[idx].down = true;
+      }
+    });
 
-    boardState[idx] = neighbors;
-
+    // waypoints (numbers)
     const contentDiv = cell.querySelector('[data-cell-content="true"]');
     if (contentDiv) {
       const num = parseInt(contentDiv.textContent.trim(), 10);
@@ -54,10 +67,55 @@ function parseZipBoardFromPage() {
     }
   }
 
+  // Second pass: build adjacency respecting walls
+  const boardState = Array.from({ length: maxIdx + 1 }, () => []);
+
+  for (let idx = 0; idx <= maxIdx; idx++) {
+    const row = Math.floor(idx / N);
+    const col = idx % N;
+    const neigh = [];
+
+    // UP: blocked if the cell above has a "down" wall
+    if (row > 0) {
+      const upIdx = idx - N;
+      if (!walls[upIdx].down) {
+        neigh.push(upIdx);
+      }
+    }
+
+    // DOWN: blocked if *this* cell has a "down" wall
+    if (row < N - 1) {
+      const downIdx = idx + N;
+      if (!walls[idx].down) {
+        neigh.push(downIdx);
+      }
+    }
+
+    // LEFT: blocked if this cell has a "left" wall
+    // (optionally also check neighbor.right if you ever see asymmetries)
+    if (col > 0) {
+      const leftIdx = idx - 1;
+      if (!walls[idx].left && !walls[leftIdx].right) {
+        neigh.push(leftIdx);
+      }
+    }
+
+    // RIGHT: blocked if this cell has a "right" wall
+    if (col < N - 1) {
+      const rightIdx = idx + 1;
+      if (!walls[idx].right && !walls[rightIdx].left) {
+        neigh.push(rightIdx);
+      }
+    }
+
+    boardState[idx] = neigh;
+  }
+
+  // Build waypoints array [cellIndexOf1, cellIndexOf2, ...]
   const numbers = Object.keys(numToCell).map(Number).sort((a, b) => a - b);
   const waypoints = numbers.map((n) => numToCell[n]);
 
-  console.log("Parsed Zip board:", { N, boardState, waypoints });
+  console.log("Parsed Zip board w/ hardcoded walls:", { N, walls, boardState, waypoints });
   return { boardState, waypoints, size: N };
 }
 
